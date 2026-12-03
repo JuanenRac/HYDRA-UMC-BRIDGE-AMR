@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- **The coverage floor of the tests follows the measured value:** it goes from 90 to 96 percent, so a drop in the coverage of the tests is caught by the CI.
+
 ## [0.2.3] - A silent vehicle leads to a pause and a signed release of the global stop
 
 - **The silence of a vehicle or of the zone source now leads to a pause:** the zone interlock looked at the vehicle only when a message arrived. It is now also run on a timer (`HYDRA_UMC_AMR_ZONE_TICK_S`, default 1 second, `0` switches the timer off), so an occupancy that ages out is acted on, and a vehicle that falls silent with a blocked zone ahead is sent `startPause` from its last known next node (`HYDRA_UMC_AMR_ZONE_SILENCE_PAUSE=0` turns that off). Nothing is resumed from a state that is not current. The interlock itself stays off by default; not run against a real AGV.
