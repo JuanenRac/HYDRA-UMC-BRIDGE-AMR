@@ -26,6 +26,7 @@ from hydra_umc_sdk.bridge_contract import BridgeJob, CellState, JobPhase, Machin
 from hydra_umc_sdk.phase_coordinator import PhaseCoordinator
 
 from .plant_graph import PlantGraph
+from hydra_umc_bridge_amr.finite import is_finite
 
 
 @dataclass(frozen=True)
@@ -56,19 +57,19 @@ class FrameTransform:
     bounds: tuple[float, float, float, float] | None = None
 
     def __post_init__(self) -> None:
-        if not all(math.isfinite(value) for value in (self.origin_x, self.origin_y, self.heading_rad)):
+        if not all(is_finite(value) for value in (self.origin_x, self.origin_y, self.heading_rad)):
             raise ValueError("FrameTransform origin and heading must be finite")
         if not self.map_id:
             raise ValueError("FrameTransform.map_id must be a real, non-empty map identity")
         if self.bounds is not None:
-            if len(self.bounds) != 4 or not all(math.isfinite(value) for value in self.bounds):
+            if len(self.bounds) != 4 or not all(is_finite(value) for value in self.bounds):
                 raise ValueError("FrameTransform.bounds must be four finite numbers (min_x, max_x, min_y, max_y)")
             if self.bounds[0] >= self.bounds[1] or self.bounds[2] >= self.bounds[3]:
                 raise ValueError("FrameTransform.bounds must have min < max on both axes")
 
     @staticmethod
     def _require_finite_point(x: float, y: float) -> None:
-        if not math.isfinite(x) or not math.isfinite(y):
+        if not is_finite(x) or not is_finite(y):
             raise ValueError("coordinate x/y must be finite")
 
     def to_local(self, x: float, y: float) -> tuple[float, float]:
@@ -81,7 +82,7 @@ class FrameTransform:
         cos_h, sin_h = math.cos(self.heading_rad), math.sin(self.heading_rad)
         local_x, local_y = dx * cos_h + dy * sin_h, -dx * sin_h + dy * cos_h
         # Two finite numbers can still overflow when subtracted (1e308 - -1e308): the result is what is sent.
-        if not (math.isfinite(local_x) and math.isfinite(local_y)):
+        if not (is_finite(local_x) and is_finite(local_y)):
             raise ValueError("the AMR-local coordinate is not finite")
         return local_x, local_y
 

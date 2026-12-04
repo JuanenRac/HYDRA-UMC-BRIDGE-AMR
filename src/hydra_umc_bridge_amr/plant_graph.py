@@ -27,6 +27,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from hydra_umc_bridge_amr.finite import is_finite
 
 GRAPH_ENVIRONMENT = "HYDRA_UMC_AMR_PLANT_GRAPH"
 MAX_NODES = 5000
@@ -52,7 +53,7 @@ class PlantNode:
 
 
 def _finite(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not is_finite(value):
         raise PlantGraphError(f"{what} must be a finite number")
     return float(value)
 

@@ -19,13 +19,13 @@ Nothing here has run against a real AGV or fleet manager.
 from __future__ import annotations
 
 import json
-import math
 import os
 import time
 from typing import Callable
 
 from .mqtt_transport import MqttPublisher
 from .observer import Vda5050Observer
+from hydra_umc_bridge_amr.finite import is_finite
 
 STATE_TOPIC = "hydra/bridges/amr/state"
 OPCUA_TOPIC = "hydra/bridges/amr/opcua"
@@ -36,7 +36,7 @@ DEFAULT_INTERVAL_SECONDS = 5.0
 
 
 def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not is_finite(value):
         return None
     return float(value)
 
