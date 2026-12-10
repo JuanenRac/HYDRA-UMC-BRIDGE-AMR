@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A vehicle inside a zone that becomes occupied is now paused:** the zone interlock only paused a vehicle that was about to enter an occupied zone, so one already driving in it kept going. `HYDRA_UMC_AMR_ZONE_INSIDE=ignore` restores that (default `pause`). Tests against fakes; not run on a vehicle.
+
+- **The settings announced by the server can no longer switch a protection off:** `"zoneInterlock": false` and `"zoneUnknown": "ignore"` are ignored and said in the log; switching them off needs the environment of the host and a restart.
+
 - **A number too large for a float is refused instead of failing with an overflow:** every check of a finite number now goes through one helper, and a test keeps `math.isfinite` from being called anywhere else in the package.
 
 - **The coverage floor of the tests follows the measured value:** it goes from 90 to 96 percent, so a drop in the coverage of the tests is caught by the CI.

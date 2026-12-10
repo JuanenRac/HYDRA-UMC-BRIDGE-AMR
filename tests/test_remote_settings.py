@@ -124,7 +124,7 @@ class ApplyTests(unittest.TestCase):
         self.assertFalse(reporter.publish_state)
         self.assertTrue(reporter.publish_opcua)
 
-    def test_switching_the_interlock_on_subscribes_to_the_zones_and_off_stops_it(self):
+    def test_the_server_switches_the_interlock_on_and_can_never_switch_it_off(self):
         remote, _, zone = self.make()
         client = FakeClient()
         remote.on_message(client, message(zoneInterlock=True))
@@ -132,14 +132,18 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(client.subscribed, [zone.subscriptions()])
         remote.on_message(client, message(zoneInterlock=True))
         self.assertEqual(len(client.subscribed), 1, "already on: no second subscription")
-        remote.on_message(client, message(zoneInterlock=False))
-        self.assertFalse(zone.enabled)
+        with self.assertLogs(level="WARNING") as log:
+            self.assertEqual(remote.on_message(client, message(zoneInterlock=False)), {})
+        self.assertIn("cannot switch a protection off", "\n".join(log.output))
+        self.assertTrue(zone.enabled)
 
-    def test_the_policy_for_an_unknown_occupancy_changes(self):
+    def test_the_policy_for_an_unknown_occupancy_can_only_get_stricter(self):
         remote, _, zone = self.make()
-        remote.on_message(None, message(zoneUnknown="ignore"))
+        zone.set_unknown_policy("ignore")  # what the host chose
         self.assertFalse(zone._blocked("press"))
-        remote.on_message(None, message(zoneUnknown="pause"))
+        self.assertEqual(remote.on_message(None, message(zoneUnknown="pause")), {"zoneUnknown": "pause"})
+        self.assertTrue(zone._blocked("press"))
+        self.assertEqual(remote.on_message(None, message(zoneUnknown="ignore", publishState=True)), {"publishState": True})
         self.assertTrue(zone._blocked("press"))
         with self.assertRaises(ValueError):
             zone.set_unknown_policy("maybe")

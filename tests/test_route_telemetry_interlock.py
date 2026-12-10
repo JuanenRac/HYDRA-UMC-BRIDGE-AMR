@@ -285,11 +285,31 @@ class InterlockTests(unittest.TestCase):
         self.assertEqual(stale.step(Client()), "pause")
         self.assertIsNone(interlock(observer_with(agv_state()), unknown="ignore").step(Client()))
 
-    def test_a_vehicle_already_inside_the_zone_is_not_stopped_in_the_doorway(self) -> None:
+    def test_a_vehicle_driving_inside_a_zone_that_becomes_occupied_is_paused(self) -> None:
         observer = observer_with(agv_state(last="B", next_nodes=("B",)))
         zones = interlock(observer)
-        zones.on_message(ZONE_TOPIC, occupied(["press-1"]))
+        zones.on_message(ZONE_TOPIC, occupied([], 999))
         self.assertIsNone(zones.step(Client()))
+        zones.on_message(ZONE_TOPIC, occupied(["press-1"]))
+        client = Client()
+        self.assertEqual(zones.step(client), "pause")
+        self.assertEqual(client.on("/instantActions")[0]["actions"][0]["actionType"], "startPause")
+
+    def test_the_host_can_leave_a_vehicle_that_is_already_inside_running(self) -> None:
+        old = os.environ.get("HYDRA_UMC_AMR_ZONE_INSIDE")
+        os.environ["HYDRA_UMC_AMR_ZONE_INSIDE"] = "ignore"
+        try:
+            inside = interlock(observer_with(agv_state(last="B", next_nodes=("B",))))
+            entering = interlock(observer_with(agv_state(last="A", next_nodes=("B",))))
+        finally:
+            if old is None:
+                os.environ.pop("HYDRA_UMC_AMR_ZONE_INSIDE", None)
+            else:
+                os.environ["HYDRA_UMC_AMR_ZONE_INSIDE"] = old
+        for zones in (inside, entering):
+            zones.on_message(ZONE_TOPIC, occupied(["press-1"]))
+        self.assertIsNone(inside.step(Client()))
+        self.assertEqual(entering.step(Client()), "pause")
 
     def test_replayed_unreadable_and_foreign_messages_change_nothing(self) -> None:
         zones = interlock(observer_with(agv_state(next_nodes=("C",))))

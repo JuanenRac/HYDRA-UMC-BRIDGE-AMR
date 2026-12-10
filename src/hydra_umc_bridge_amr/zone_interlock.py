@@ -10,7 +10,8 @@ The zone of a node comes from the plant graph (`zone` of the node, see plant_gra
 the zones (then the empty list is not "free" and the reading is UNKNOWN, whatever `occupied` holds; without the field it reads as before). The next node is the lowest `sequenceId` of the vehicle's own
 `nodeStates`. The rules:
 
-* a vehicle that is already inside the zone of its next node is not paused (it would stop in the doorway);
+* a vehicle that is already inside an occupied zone and still driving in it (its last node and its next node are both in that zone) is paused too: somebody has come in
+  while it was there. `HYDRA_UMC_AMR_ZONE_INSIDE=ignore` leaves such a vehicle running (default `pause`);
 * VDA 5050 `startPause` is a safety action and is always forwarded; the way back, `stopPause`, goes through the coordinator's gate (cell READY and the vehicle read as
   HOLDING) and is sent only to a vehicle THIS interlock paused: one paused by anybody else stays paused;
 * a `startPause` that the vehicle has not confirmed (its `state` does not say `paused`) is sent again every `HYDRA_UMC_AMR_ZONE_PAUSE_RETRY_S` seconds (default 2)
@@ -52,6 +53,7 @@ RETRY_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_PAUSE_RETRY_S"
 FUTURE_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_MAX_FUTURE_S"
 TICK_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_TICK_S"
 SILENCE_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_SILENCE_PAUSE"
+INSIDE_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_INSIDE"
 DEFAULT_TICK_SECONDS = 1.0
 DEFAULT_TOPIC = "hydra/safety/zones/occupied"
 DEFAULT_MAX_AGE_SECONDS = 5.0
@@ -88,6 +90,7 @@ class ZoneInterlock:
         max_future_seconds: float | None = None,
         tick_seconds: float | None = None,
         silence_pause: bool | None = None,
+        inside: str | None = None,
         wall_clock_ms: Callable[[], float] = lambda: time.time() * 1000.0,
     ) -> None:
         self._graph, self._observer, self._coordinator = graph, observer, coordinator
@@ -106,6 +109,10 @@ class ZoneInterlock:
         if policy not in ("pause", "ignore"):
             raise ValueError("the policy for an unknown occupancy must be pause or ignore")
         self._unknown = policy
+        inside_policy = (inside or os.environ.get(INSIDE_ENVIRONMENT, "").strip() or "pause").lower()
+        if inside_policy not in ("pause", "ignore"):
+            raise ValueError("the policy for a vehicle inside an occupied zone must be pause or ignore")
+        self._inside = inside_policy
         self._wall = wall_clock_ms
         self._occupied: frozenset[str] | None = None
         self._observed_ms = 0.0
@@ -173,6 +180,12 @@ class ZoneInterlock:
             return self._unknown == "pause"
         return zone in occupied
 
+    def _must_pause(self, next_zone: str | None, inside: str | None) -> bool:
+        """The zone of the next node is blocked, whether the vehicle is about to enter it or is already driving in it (unless the host says to leave that one running)."""
+        if next_zone == inside and self._inside == "ignore":
+            return False
+        return self._blocked(next_zone)
+
     def start(self, client: MqttPublisher) -> None:
         """Look at the vehicle on a timer too, so that silence is acted on. Does nothing with a tick of 0 or when the timer already runs."""
         if not self.tick_seconds or (self._ticker is not None and self._ticker.is_alive()):
@@ -221,10 +234,11 @@ class ZoneInterlock:
         state = seen[0]
         next_zone = self._graph.zone_of(self._observer.next_node_id)
         inside = self._graph.zone_of(self._observer.last_node_id)
-        blocked = self._blocked(next_zone) and next_zone != inside
+        blocked = self._must_pause(next_zone, inside)
         paused = state.get("paused") is True
         if blocked and not paused:
-            return self._pause(client, f"the zone {next_zone} ahead is occupied or unreadable")
+            where = "around the vehicle" if next_zone == inside else "ahead"
+            return self._pause(client, f"the zone {next_zone} {where} is occupied or unreadable")
         if not blocked and self._paused_by_us:
             if not paused and state.get("driving") is True:
                 self._paused_by_us = False  # somebody else already let it go
@@ -244,6 +258,6 @@ class ZoneInterlock:
             return None
         next_zone = self._graph.zone_of(next_node_of(last))
         inside = self._graph.zone_of(self._observer.last_node_id)
-        if next_zone == inside or not self._blocked(next_zone):
+        if not self._must_pause(next_zone, inside):
             return None
-        return self._pause(client, f"the vehicle is silent and the zone {next_zone} ahead is occupied or unreadable")
+        return self._pause(client, f"the vehicle is silent and the zone {next_zone} is occupied or unreadable")

@@ -11,6 +11,10 @@ subscribed and the bridge keeps what its own environment says (`HYDRA_UMC_AMR_PU
 `HYDRA_UMC_AMR_ZONE_UNKNOWN`). A message that is too large, unreadable, of another schema, or that carries a value of the wrong type changes nothing; an unknown key
 is ignored. The state reporter and the zone interlock read their switch on every step, so a change applies without a restart.
 
+The two zone switches only TIGHTEN: a message can switch the interlock on and make an unreadable occupancy count as occupied (`pause`). `"zoneInterlock": false` and
+`"zoneUnknown": "ignore"` are ignored (and said in the log): switching a protection off needs the environment of the host and a restart. The two publish switches are
+not protections and follow the server in both directions.
+
 The message is signed with the key of the server for this bridge (the shared signed-command format of the SDK, `hydra_umc_sdk.signed_commands`); the key is in the file named by
 `HYDRA_UMC_AMR_SETTINGS_KEY_FILE`, and remote settings need BOTH the host switch and a usable key.
 A message is applied only when its signature is valid, it has not expired, it is not from the future and its counter (`seq`) is not older than the last one applied
@@ -38,6 +42,8 @@ MAX_EXPIRES_MS = 300_000
 MAX_SETTINGS_BYTES = 4096
 BOOLEAN_SWITCHES = ("publishState", "publishOpcua", "zoneInterlock")
 UNKNOWN_POLICIES = ("pause", "ignore")
+# for the switches that protect, the only value a remote message may set
+STRICTER: dict[str, bool | str] = {"zoneInterlock": True, "zoneUnknown": "pause"}
 _TRUE = {"1", "true", "yes", "on"}
 _LOG = logging.getLogger(__name__)
 
@@ -60,10 +66,8 @@ class SettingsVerifier:
         self.last_reason = ""
 
     def remember(self, found: Mapping[str, object]) -> None:
-        """Keep what was just applied next to its counter."""
+        """Keep what was just applied next to its counter (the counter is kept even when nothing was applied, so the message cannot be replayed after a restart)."""
         values = {key: value for key, value in found.items() if isinstance(value, (bool, str))}
-        if not values:
-            return
         merged = {**self.remembered, **values}
         self.remembered = merged
         if self._state is not None:
@@ -162,8 +166,7 @@ class RemoteSettings:
     def _restore(self) -> None:
         """After a restart, apply again what the server had set that makes this bridge stricter; the rest waits for a current message."""
         assert self._verifier is not None
-        stricter: dict[str, bool | str] = {"zoneInterlock": True, "zoneUnknown": "pause"}
-        kept = {key: value for key, value in self._verifier.remembered.items() if stricter.get(key) == value and type(stricter.get(key)) is type(value)}
+        kept = {key: value for key, value in self._verifier.remembered.items() if STRICTER.get(key) == value and type(STRICTER.get(key)) is type(value)}
         if kept:
             self._apply(None, kept)
             _LOG.info("remote settings of before the restart applied again: %s", ", ".join(f"{key}={value}" for key, value in sorted(kept.items())))
@@ -175,17 +178,22 @@ class RemoteSettings:
         return self.enabled and topic == SETTINGS_TOPIC
 
     def on_message(self, client: _Subscriber | None, payload: bytes) -> dict[str, bool | str]:
-        """Apply one message and return what was applied ({} when the host does not allow remote settings or the message is not valid)."""
+        """Apply one message and return what was applied ({} when the host does not allow remote settings, the message is not valid or it only asks to relax)."""
         if not self.enabled:
             return {}
         found = parse_remote_settings(payload, self._verifier)
         if not found:
             return {}
-        self._apply(client, found)
+        applied = {key: value for key, value in found.items() if key not in STRICTER or STRICTER[key] == value}
+        relaxing = sorted(set(found) - set(applied))
+        if relaxing:
+            _LOG.warning("a remote setting cannot switch a protection off, ignored: %s (use the environment of this host)", ", ".join(f"{key}={found[key]}" for key in relaxing))
+        if applied:
+            self._apply(client, applied)
+            _LOG.info("remote settings applied: %s", ", ".join(f"{key}={value}" for key, value in sorted(applied.items())))
         if self._verifier is not None:
-            self._verifier.remember(found)
-        _LOG.info("remote settings applied: %s", ", ".join(f"{key}={value}" for key, value in sorted(found.items())))
-        return found
+            self._verifier.remember(applied)
+        return applied
 
     def _apply(self, client: _Subscriber | None, found: Mapping[str, bool | str]) -> None:
         reporter, zone = self._reporter, self._zone
