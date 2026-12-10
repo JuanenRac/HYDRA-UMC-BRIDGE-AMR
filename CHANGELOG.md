@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The SDK is pinned to its release 0.8.0.0:** every reference to HYDRA-UMC-SDK in this repository (dependency and workflows) names that tag.
+
 - **A vehicle inside a zone that becomes occupied is now paused:** the zone interlock only paused a vehicle that was about to enter an occupied zone, so one already driving in it kept going. `HYDRA_UMC_AMR_ZONE_INSIDE=ignore` restores that (default `pause`). Tests against fakes; not run on a vehicle.
 
 - **The settings announced by the server can no longer switch a protection off:** `"zoneInterlock": false` and `"zoneUnknown": "ignore"` are ignored and said in the log; switching them off needs the environment of the host and a restart.
