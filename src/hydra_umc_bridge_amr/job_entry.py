@@ -24,7 +24,7 @@ import sqlite3
 from typing import Callable
 
 from hydra_umc_sdk.bridge_contract import BridgeError, BridgeJob, CellState, JobPhase, MachineState, job_from_dict
-from hydra_umc_sdk.job_intake import IdempotencyStore, JobIntake, read_job_message
+from hydra_umc_sdk.job_intake import IdempotencyStore, JobIntake, JobMessage, read_job_message
 
 from .coordinator import AmrCoordinator, FrameTransform
 from .plant_graph import PlantGraph
@@ -123,6 +123,7 @@ class AmrJobEntry:
         return answer
 
     def _decide(self, client: MqttPublisher, topic: str, payload: bytes, retained: bool) -> dict[str, object] | None:
+        repeated_abort: BridgeJob | None
         try:
             message = read_job_message(self._intake, topic, payload, retained=retained)
         except sqlite3.Error:
@@ -131,7 +132,7 @@ class AmrJobEntry:
             if abort is None:
                 raise
             _LOG.exception("the key store failed: the ABORT is sent all the same")
-            message, repeated_abort = None, abort
+            message, repeated_abort = JobMessage(), abort
         else:
             if message.ignore:
                 return None
