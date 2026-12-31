@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- READMEs: the number of automated tests is the one of the last run on GitHub (300).
+
 ## [0.2.6] - An abort is always sent and every job phase is its own order
 
 ### Fixed
