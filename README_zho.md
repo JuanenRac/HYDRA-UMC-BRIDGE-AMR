@@ -247,7 +247,7 @@ HYDRA-UMC-BRIDGE-AMR/
 │   ├── simulated_amr.py           各状态下允许哪些动作的表
 │   ├── state_report.py            电池、错误、位置，供数据湖和 OPC UA（默认关闭）
 │   └── zone_interlock.py          在被占用区域前暂停车辆（默认关闭）
-├── tests/                         280 项测试（含 VDA 5050 模拟器与官方模式）
+├── tests/                         300 项测试（含 VDA 5050 模拟器与官方模式）
 ├── docs/                          桥接指南
 ├── tools/                         构建与测试运行器、版本提升、CI 校验、README 与图片的生成和检查
 ├── images/                        横幅图与 README 的图片

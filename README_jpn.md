@@ -247,7 +247,7 @@ HYDRA-UMC-BRIDGE-AMR/
 │   ├── simulated_amr.py           どの状態からどの動作が許されるかの表
 │   ├── state_report.py            バッテリー・エラー・位置をデータレイクと OPC UA へ（既定はオフ）
 │   └── zone_interlock.py          占有ゾーンの手前で車両を一時停止（既定はオフ）
-├── tests/                         280 件（VDA 5050 エミュレーターと公式スキーマ付き）
+├── tests/                         300 件（VDA 5050 エミュレーターと公式スキーマ付き）
 ├── docs/                          ブリッジガイド
 ├── tools/                         ビルド・テスト実行、バージョン引き上げ、CI 検証、README と図の生成・検査
 ├── images/                        バナーと README の図
