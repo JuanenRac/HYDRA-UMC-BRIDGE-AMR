@@ -247,7 +247,7 @@ HYDRA-UMC-BRIDGE-AMR/
 │   ├── simulated_amr.py           tabla de qué acción es legal desde qué estado
 │   ├── state_report.py            batería, errores, posición para el data lake y OPC UA (apagado por defecto)
 │   └── zone_interlock.py          pausa un vehículo ante una zona ocupada (apagado por defecto)
-├── tests/                         280 pruebas, con un emulador VDA 5050 y los esquemas oficiales
+├── tests/                         300 pruebas, con un emulador VDA 5050 y los esquemas oficiales
 ├── docs/                          guía del bridge
 ├── tools/                         ejecutor de compilación y pruebas, subida de versión, validador de CI, generadores y comprobaciones de README e imágenes
 ├── images/                        banner y las imágenes del README

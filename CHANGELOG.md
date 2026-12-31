@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Repository structure: the number of automated tests shown in the tree and in the picture is the current one (300).
 - READMEs: the number of automated tests is the one of the last run on GitHub (300).
 
 ## [0.2.6] - An abort is always sent and every job phase is its own order
