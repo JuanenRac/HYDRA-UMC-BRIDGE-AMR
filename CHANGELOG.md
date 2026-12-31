@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An ABORT is always sent to the vehicle:** also when it carries `goal_node` and when the store of job keys is locked or broken.
+- **Every phase of a job is its own VDA 5050 order:** the `orderId` is the job id plus a short mark of the job key, so a vehicle no longer drops the second and third order of the same job.
+
 - READMEs: the safety note says which real machines motion commands have moved (a 3D printer and a pick and place machine, not a CNC or a laser).
 
 ### Changed

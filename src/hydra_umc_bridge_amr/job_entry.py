@@ -16,9 +16,11 @@ this entry existed). Nothing here has run against a real AGV or fleet manager.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import sqlite3
 from typing import Callable
 
 from hydra_umc_sdk.bridge_contract import BridgeError, BridgeJob, CellState, JobPhase, MachineState, job_from_dict
@@ -121,11 +123,20 @@ class AmrJobEntry:
         return answer
 
     def _decide(self, client: MqttPublisher, topic: str, payload: bytes, retained: bool) -> dict[str, object] | None:
-        message = read_job_message(self._intake, topic, payload, retained=retained)
-        if message.ignore:
-            return None
-        # an abort only ever stops things: one whose key was already seen (its first attempt failed to publish, or died half way) is sent again, never answered from the store
-        repeated_abort = self._repeated_abort(message, payload)
+        try:
+            message = read_job_message(self._intake, topic, payload, retained=retained)
+        except sqlite3.Error:
+            # the key store is locked or broken. The intake checks the signature before it touches the store, so an ABORT is still sent; anything else is refused
+            abort = self._abort_in(payload)
+            if abort is None:
+                raise
+            _LOG.exception("the key store failed: the ABORT is sent all the same")
+            message, repeated_abort = None, abort
+        else:
+            if message.ignore:
+                return None
+            # an abort only ever stops things: one whose key was already seen (its first attempt failed to publish, or died half way) is sent again, never answered from the store
+            repeated_abort = self._repeated_abort(message, payload)
         if repeated_abort is None:
             if message.refusal is not None:
                 return message.refusal
@@ -139,7 +150,7 @@ class AmrJobEntry:
         # fail closed: what the AGV reported, not what the job claims; an unreadable cell is not READY
         observed = self._machine_state()
         cell = self._cell_state()
-        if "goal_node" in job.parameters:
+        if job.phase is not JobPhase.ABORT and "goal_node" in job.parameters:  # an abort is sent whatever it carries
             return self._route_answer(client, job, cell, observed)
         dispatches = self._coordinator.dispatch_all(job, cell, self._transform, observed)
         unsupported = self._unsupported_by_vehicle(dispatches)
@@ -150,12 +161,11 @@ class AmrJobEntry:
                 "job_id": job.job_id,
                 "unsupported_action_types": unsupported,
             }
-            if self._store is not None:
-                self._store.remember(job.idempotency_key, json.dumps(refused))
+            self._remember(job, refused)
             return refused
         results = []
         for dispatch in dispatches:
-            published = self._publisher.publish(client, self._target, None, None, dispatch, order_id=job.job_id)
+            published = self._publisher.publish(client, self._target, None, None, dispatch, order_id=self._order_id(job))
             results.append(
                 {
                     "action": dispatch.action,
@@ -173,9 +183,33 @@ class AmrJobEntry:
             "job_id": job.job_id,
             "dispatches": results,
         }
-        if self._store is not None:
-            self._store.remember(job.idempotency_key, json.dumps(answer))
+        self._remember(job, answer)
         return answer
+
+    def _remember(self, job: BridgeJob, answer: dict[str, object]) -> None:
+        """Stores the answer of a job. A store that fails does not take back an ABORT already sent."""
+        if self._store is None:
+            return
+        try:
+            self._store.remember(job.idempotency_key, json.dumps(answer))
+        except sqlite3.Error:
+            if job.phase is not JobPhase.ABORT:
+                raise
+            _LOG.exception("could not store the answer of an ABORT")
+
+    @staticmethod
+    def _order_id(job: BridgeJob) -> str:
+        """One VDA 5050 order per job message: every phase of a job has its own key, and a vehicle drops a second order with the `orderId` of an earlier one and `orderUpdateId` 0."""
+        return f"{job.job_id}-{hashlib.sha256(job.idempotency_key.encode('utf-8', 'surrogatepass')).hexdigest()[:8]}"
+
+    @staticmethod
+    def _abort_in(payload: bytes) -> BridgeJob | None:
+        """The job of a payload, when it is a well formed ABORT."""
+        try:
+            job = job_from_dict(json.loads(payload))
+        except (ValueError, BridgeError, AttributeError, TypeError):
+            return None
+        return job if job.phase is JobPhase.ABORT else None
 
     @staticmethod
     def _repeated_abort(message, payload: bytes) -> BridgeJob | None:
@@ -232,7 +266,7 @@ class AmrJobEntry:
         else:
             start = self._last_node() if self._last_node is not None else None
             route = self._coordinator.dispatch_route(job, cell, self._transform, self._graph, start, observed)
-            published = self._publisher.publish_route(client, self._target, route, order_id=job.job_id)
+            published = self._publisher.publish_route(client, self._target, route, order_id=self._order_id(job))
             allowed = route.accepted and published.published
             answer = {
                 "allowed": allowed,

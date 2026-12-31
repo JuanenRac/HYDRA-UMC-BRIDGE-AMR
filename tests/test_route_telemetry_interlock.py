@@ -153,7 +153,7 @@ class RouteOrderTests(unittest.TestCase):
         self.assertEqual([e["sequenceId"] for e in order["edges"]], [1, 3])
         self.assertEqual(order["edges"][0]["startNodeId"], "A")
         self.assertEqual(order["nodes"][1]["nodePosition"]["mapId"], "site-a")
-        self.assertEqual(order["orderId"], "job-1")
+        self.assertTrue(order["orderId"].startswith("job-1-"), order["orderId"])
 
     def test_the_gate_still_decides(self) -> None:
         for kwargs in ({"cell": CellState.INHIBITED}, {"machine": MachineState.FAULT}, {"machine": None}):
