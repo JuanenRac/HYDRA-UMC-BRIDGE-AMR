@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.6] - An abort is always sent and every job phase is its own order
+
 ### Fixed
 
 - **An ABORT is always sent to the vehicle:** also when it carries `goal_node` and when the store of job keys is locked or broken.
