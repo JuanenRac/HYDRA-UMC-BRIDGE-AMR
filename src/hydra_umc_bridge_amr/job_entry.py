@@ -25,6 +25,7 @@ from typing import Callable
 
 from hydra_umc_sdk.bridge_contract import BridgeError, BridgeJob, CellState, JobPhase, MachineState, job_from_dict
 from hydra_umc_sdk.job_intake import IdempotencyStore, JobIntake, JobMessage, read_job_message
+from hydra_umc_sdk.signed_commands import CommandVerifier
 
 from .coordinator import AmrCoordinator, FrameTransform
 from .plant_graph import PlantGraph
@@ -94,7 +95,7 @@ class AmrJobEntry:
         self._machine_state = machine_state
         self._store = idempotency
         consult = in_doubt_consult_from_environment() if in_doubt_consult is None else bool(in_doubt_consult)
-        self._intake = intake if intake is not None else JobIntake(idempotency, in_doubt_policy="consult" if consult else "refuse", status_query=self._report_for_job_in_doubt)
+        self._intake = intake if intake is not None else JobIntake(idempotency, CommandVerifier.from_environment("AMR"), in_doubt_policy="consult" if consult else "refuse", status_query=self._report_for_job_in_doubt)
         self._graph = graph
         self._last_node = last_node
         self._supports_action = supports_action
