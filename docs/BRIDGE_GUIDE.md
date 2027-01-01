@@ -53,6 +53,10 @@ While the last announcement says `SAFE_STOP`, says anything but `READY`, or cann
 
 A job key is handled once. When a key was claimed but no answer was stored (the bridge stopped between the claim and the answer), the repeat of that key is refused with a reason that says the key was already handled and no answer was stored for it, and the order is never published again. With `HYDRA_UMC_AMR_IN_DOUBT_CONSULT=1` (default off) the bridge instead reads the state the vehicle reported (`Vda5050Observer.machine_state`, and its last node when known) and answers the repeat with `in_doubt: true`, `machine_state`, `last_node` and `published: false`; the reading is stored under the key, so a further repeat gets the same answer. It is a reading, not a decision: the gate is not asked again, nothing is published and `allowed` stays `false`. A vehicle that reports no state leaves the repeat refused. An `intake` passed to `AmrJobEntry` keeps its own policy. Exercised with a scripted state only.
 
+## Signed commands
+
+Off by default. With `HYDRA_UMC_AMR_SIGNED_COMMANDS=yes` every `cmd/job` (an ABORT too) must carry a signature and an expiry, as `docs/BRIDGE_CONTRACT.md` of HYDRA-UMC-SDK describes; the key is in `HYDRA_UMC_AMR_COMMAND_KEY_FILE` (at least 32 characters, mode 600), and `HYDRA_UMC_AMR_COMMAND_MAX_SKEW_MS` and `HYDRA_UMC_AMR_COMMAND_MAX_EXPIRES_MS` set the limits. Without a usable key the bridge does not start. Whoever sends jobs has to sign them before this is switched on.
+
 ## Hardware acceptance gate
 
 Before deploying an adapter: survey and document the real `FrameTransform` (origin, heading) for the target site, select the real fleet-manager interface (VDA 5050, vendor REST/WebSocket, or an open-source topic set) and its authentication, bind authenticated AMR/fleet identity, verify stale/disconnected-state behavior, test `CANCEL_ORDER` independently as a real safe fallback, and perform a bounded, low-speed bench test before any occupied-space run. The AMR's own onboard navigation (or its fleet manager) remains responsible for real-time obstacle avoidance and motion safety.
