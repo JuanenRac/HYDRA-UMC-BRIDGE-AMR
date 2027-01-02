@@ -54,6 +54,7 @@ FUTURE_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_MAX_FUTURE_S"
 TICK_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_TICK_S"
 SILENCE_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_SILENCE_PAUSE"
 INSIDE_ENVIRONMENT = "HYDRA_UMC_AMR_ZONE_INSIDE"
+UNKNOWN_NODE_ENVIRONMENT = "HYDRA_UMC_AMR_INTERLOCK_UNKNOWN_NODE"  # pause (default) or ignore
 DEFAULT_TICK_SECONDS = 1.0
 DEFAULT_TOPIC = "hydra/safety/zones/occupied"
 DEFAULT_MAX_AGE_SECONDS = 5.0
@@ -91,6 +92,7 @@ class ZoneInterlock:
         tick_seconds: float | None = None,
         silence_pause: bool | None = None,
         inside: str | None = None,
+        unknown_node: str | None = None,
         wall_clock_ms: Callable[[], float] = lambda: time.time() * 1000.0,
     ) -> None:
         self._graph, self._observer, self._coordinator = graph, observer, coordinator
@@ -113,6 +115,10 @@ class ZoneInterlock:
         if inside_policy not in ("pause", "ignore"):
             raise ValueError("the policy for a vehicle inside an occupied zone must be pause or ignore")
         self._inside = inside_policy
+        node_policy = (unknown_node or os.environ.get(UNKNOWN_NODE_ENVIRONMENT, "").strip() or "pause").lower()
+        if node_policy not in ("pause", "ignore"):
+            raise ValueError("the policy for a node that is not in the graph must be pause or ignore")
+        self._unknown_node = node_policy
         self._wall = wall_clock_ms
         self._occupied: frozenset[str] | None = None
         self._observed_ms = 0.0
@@ -186,6 +192,13 @@ class ZoneInterlock:
             return False
         return self._blocked(next_zone)
 
+    def _may_head_into_a_blocked_zone(self, next_node: str | None) -> bool:
+        """A node the graph does not know (an order by coordinates) has no zone: with any zone occupied, or an occupancy that cannot be read, it cannot be told apart."""
+        if self._unknown_node == "ignore" or not next_node or next_node in self._graph.nodes:
+            return False
+        occupied = self.occupied()
+        return self._unknown == "pause" if occupied is None else bool(occupied)
+
     def start(self, client: MqttPublisher) -> None:
         """Look at the vehicle on a timer too, so that silence is acted on. Does nothing with a tick of 0 or when the timer already runs."""
         if not self.tick_seconds or (self._ticker is not None and self._ticker.is_alive()):
@@ -232,9 +245,10 @@ class ZoneInterlock:
         if seen is None:
             return self._step_silent(client)
         state = seen[0]
-        next_zone = self._graph.zone_of(self._observer.next_node_id)
+        next_node = self._observer.next_node_id
+        next_zone = self._graph.zone_of(next_node)
         inside = self._graph.zone_of(self._observer.last_node_id)
-        blocked = self._must_pause(next_zone, inside)
+        blocked = self._must_pause(next_zone, inside) or self._may_head_into_a_blocked_zone(next_node)
         paused = state.get("paused") is True
         if blocked and not paused:
             where = "around the vehicle" if next_zone == inside else "ahead"
