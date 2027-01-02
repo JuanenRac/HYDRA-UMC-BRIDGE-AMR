@@ -42,6 +42,7 @@ The server can announce a global stop on `<mqtt prefix>/safety/estop` (a retaine
 | Switch | Default | Meaning |
 |---|---|---|
 | `HYDRA_UMC_AMR_GLOBAL_STOP` | off | `1` makes the bridge subscribe to the announcement (QoS 1, again after every reconnect) |
+| `HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE` | on | with the global stop followed, an announced stop also sends the vehicle `startPause`, once per stop and again after a reconnect; `0` switches it off. Nothing is resumed when the stop ends |
 | `HYDRA_UMC_AMR_GLOBAL_STOP_TOPIC` | `hydra/swarm/safety/estop` | the topic, when the MQTT prefix of the server is not the default one |
 | `HYDRA_UMC_AMR_GLOBAL_STOP_STRICT` | off | `1` also refuses before the first announcement has been heard |
 | `HYDRA_UMC_AMR_GLOBAL_STOP_KEY_FILE` | not set | the file of the key the server signs the announcement with (at least 32 characters, mode 600): every `SAFE_STOP` is obeyed as before, and only a signed `READY` newer than the last signed announcement ends a stop; the bridge does not start if the file cannot be used |
