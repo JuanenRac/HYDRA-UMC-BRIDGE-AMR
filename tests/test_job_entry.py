@@ -61,7 +61,7 @@ class SwitchTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {ENABLE_ENVIRONMENT: "1"}):
             on = AmrJobEntry(AmrCoordinator(), Vda5050Publisher(), TARGET, TRANSFORM, lambda: CellState.READY, lambda: MachineState.IDLE)
         self.assertTrue(on.enabled)
-        self.assertEqual(on.subscriptions(), [(JOB_TOPIC, 1), ("hydra/bridges/amr/cmd/stop", 1), ("hydra/bridges/amr/cmd/pause", 1), ("hydra/bridges/amr/cmd/resume", 1)])
+        self.assertEqual(on.subscriptions(), [(JOB_TOPIC, 1)])
 
 
 class IntakeTests(unittest.TestCase):

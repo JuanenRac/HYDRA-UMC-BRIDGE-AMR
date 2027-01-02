@@ -239,7 +239,7 @@ class Vda5050Observer:
             return MachineState.HOLDING
         actions = state.get("actionStates")
         busy_actions = isinstance(actions, list) and any(
-            isinstance(a, dict) and isinstance(a.get("actionStatus"), str) and a.get("actionStatus") in _ACTIVE_ACTION_STATUSES for a in actions
+            isinstance(a, dict) and a.get("actionStatus") in _ACTIVE_ACTION_STATUSES for a in actions
         )
         nodes = state.get("nodeStates")
         if state.get("driving") is True or busy_actions or (isinstance(nodes, list) and nodes):
