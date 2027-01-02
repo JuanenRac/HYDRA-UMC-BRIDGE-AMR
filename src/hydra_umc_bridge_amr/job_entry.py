@@ -27,7 +27,7 @@ from hydra_umc_sdk.bridge_contract import BridgeError, BridgeJob, CellState, Job
 from hydra_umc_sdk.job_intake import IdempotencyStore, JobIntake, JobMessage, read_job_message
 from hydra_umc_sdk.signed_commands import CommandVerifier
 
-from .coordinator import AmrCoordinator, FrameTransform, AmrDispatch
+from .coordinator import AmrCoordinator, FrameTransform
 from .plant_graph import PlantGraph
 from .mqtt_transport import MqttPublisher, Vda5050Publisher, Vda5050Target
 
@@ -36,8 +36,6 @@ _LOG = logging.getLogger(__name__)
 TOPIC_PREFIX = "hydra/bridges/amr/"
 JOB_TOPIC = f"{TOPIC_PREFIX}cmd/job"
 RESULT_TOPIC = f"{JOB_TOPIC}/result"
-# the names every bridge answers to, and the instant action behind each one here
-COMMAND_TOPICS = {f"{TOPIC_PREFIX}cmd/stop": AmrCoordinator.CANCEL_ORDER, f"{TOPIC_PREFIX}cmd/pause": AmrCoordinator.START_PAUSE, f"{TOPIC_PREFIX}cmd/resume": None}
 ENABLE_ENVIRONMENT = "HYDRA_UMC_AMR_JOB_ENTRY"
 # The factsheet gate is ON unless this is "0": with a vehicle that has told the bridge which actions it supports, a job that needs another one is refused.
 FACTSHEET_GATE_ENVIRONMENT = "HYDRA_UMC_AMR_FACTSHEET_GATE"
@@ -58,15 +56,6 @@ def in_doubt_consult_from_environment() -> bool:
 
 def factsheet_gate_from_environment() -> bool:
     return os.environ.get(FACTSHEET_GATE_ENVIRONMENT, "").strip() != "0"
-
-
-def _publish_result(client: MqttPublisher, topic: str, answer: dict[str, object]) -> None:
-    """An answer is published at least once; a publisher that takes no QoS (the minimal protocol) gets it as it is."""
-    payload = json.dumps(answer)
-    try:
-        client.publish(topic, payload, qos=RESULT_QOS)  # type: ignore[call-arg]
-    except TypeError:
-        client.publish(topic, payload)
 
 
 class AmrJobEntry:
@@ -115,17 +104,15 @@ class AmrJobEntry:
 
     def subscriptions(self) -> list[tuple[str, int]]:
         """What the MQTT client subscribes to after every (re)connect: nothing while the entry is off."""
-        return [(topic, 1) for topic in (JOB_TOPIC, *COMMAND_TOPICS)] if self.enabled else []
+        return [(JOB_TOPIC, 1)] if self.enabled else []
 
     def handles(self, topic: str) -> bool:
-        return self.enabled and (topic == JOB_TOPIC or topic in COMMAND_TOPICS)
+        return self.enabled and topic == JOB_TOPIC
 
     def on_message(self, client: MqttPublisher, topic: str, payload: bytes, *, retained: bool = False) -> dict[str, object] | None:
         """Handle one message of `cmd/job`; publish the answer and return it (None when there is nothing to answer). Never raises."""
         if not self.handles(topic):
             return None
-        if topic in COMMAND_TOPICS:
-            return self._command(client, topic, retained)
         try:
             answer = self._decide(client, topic, payload, retained)
         except Exception as error:  # noqa: BLE001 - nothing a message does may end the loop
@@ -133,24 +120,7 @@ class AmrJobEntry:
             answer = {"allowed": False, "reason": f"the job could not be handled: {type(error).__name__}"}
         if answer is None:
             return None
-        _publish_result(client, RESULT_TOPIC, answer)
-        return answer
-
-    def _command(self, client: MqttPublisher, topic: str, retained: bool) -> dict[str, object] | None:
-        """The names the server sends: `stop` cancels the order, `pause` holds the vehicle. Neither moves anything; `resume` is refused, a job goes through the gate."""
-        if retained:
-            return None
-        action = COMMAND_TOPICS[topic]
-        if action is None:
-            answer: dict[str, object] = {"allowed": False, "published": False, "reason": "resume is not taken here: it moves the vehicle"}
-        else:
-            try:
-                sent = self._publisher.publish(client, self._target, None, None, AmrDispatch(True, action, f"{topic} over MQTT", channel="instantActions"))
-                answer = {"allowed": True, "published": sent.published, "reason": sent.reason}
-            except Exception as error:  # noqa: BLE001 - nothing a message does may end the loop
-                _LOG.exception("could not handle %s", topic)
-                answer = {"allowed": False, "published": False, "reason": f"the command could not be handled: {type(error).__name__}"}
-        _publish_result(client, f"{topic}/result", answer)
+        client.publish(RESULT_TOPIC, json.dumps(answer))
         return answer
 
     def _decide(self, client: MqttPublisher, topic: str, payload: bytes, retained: bool) -> dict[str, object] | None:
@@ -219,14 +189,15 @@ class AmrJobEntry:
         return answer
 
     def _remember(self, job: BridgeJob, answer: dict[str, object]) -> None:
-        """Stores the answer of a job. A store that fails does not take back what was already sent."""
+        """Stores the answer of a job. A store that fails does not take back an ABORT already sent."""
         if self._store is None:
             return
         try:
             self._store.remember(job.idempotency_key, json.dumps(answer))
         except sqlite3.Error:
-            # what was sent to the vehicle stays sent: a store that fails never turns the answer into a "no"
-            _LOG.exception("could not store the answer of job %s", job.job_id)
+            if job.phase is not JobPhase.ABORT:
+                raise
+            _LOG.exception("could not store the answer of an ABORT")
 
     @staticmethod
     def _order_id(job: BridgeJob) -> str:
