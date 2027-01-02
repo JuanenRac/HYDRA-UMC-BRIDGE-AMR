@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A global stop now also pauses the vehicle:** when the bridge follows the global stop (`HYDRA_UMC_AMR_GLOBAL_STOP=1`) an announced stop sends `startPause`, once per stop and again after a reconnect. On by default; `HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE=0` switches it off. Nothing is resumed when the stop ends. Tested with fakes, never with a vehicle; not a safety function.
 - **The zone interlock no longer lets an unknown node through:** while any zone is occupied, or the occupancy cannot be read, a vehicle heading to a node that is not in the plant graph (an order by coordinates) is paused. `HYDRA_UMC_AMR_INTERLOCK_UNKNOWN_NODE=ignore` keeps the old behaviour.
 - **`cmd/stop` and `cmd/pause` act:** with the job entry on, `stop` publishes `cancelOrder` and `pause` publishes `startPause`; `resume` is refused. Tested with fakes, never with a vehicle.
 - **A store that fails no longer says no to an order already sent**, and an `actionStatus` that is not text no longer raises.

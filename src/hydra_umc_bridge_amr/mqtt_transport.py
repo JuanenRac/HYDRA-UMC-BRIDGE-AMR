@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import threading
 from dataclasses import dataclass
@@ -47,6 +48,12 @@ _LOG = logging.getLogger(__name__)
 
 DEFAULT_CLIENT_ID = "hydra-umc-bridge-amr"
 GLOBAL_STOP_ENVIRONMENT_NAME = "AMR"
+# On unless this is "0": when a global stop is announced the vehicle is also sent `startPause`.
+GLOBAL_STOP_PAUSE_ENVIRONMENT = "HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE"
+
+
+def global_stop_pause_from_environment() -> bool:
+    return os.environ.get(GLOBAL_STOP_PAUSE_ENVIRONMENT, "").strip() != "0"
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,8 @@ def open_mqtt_client(
     zone_interlock: "ZoneInterlockLike | None" = None,
     state_reporter: "StateReporterLike | None" = None,
     remote_settings: "RemoteSettingsLike | None" = None,
+    vehicle: "Vda5050Target | None" = None,
+    global_stop_pause: bool | None = None,
 ) -> MqttPublisher:
     """Open a real MQTT connection. The only place this module imports paho-mqtt.
 
@@ -109,7 +118,9 @@ def open_mqtt_client(
 
     `global_stop` is the guard that follows the global stop of the server (see `global_stop.py`); when it is not given the one of this process is used
     (`HYDRA_UMC_AMR_GLOBAL_STOP=1` switches it on, default off). When it is on, the client subscribes to the announcement after every reconnect and feeds the
-    guard, which the publisher asks before it sends anything that moves the vehicle.
+    guard, which the publisher asks before it sends anything that moves the vehicle. When a stop is announced the vehicle is also sent `startPause`, once per stop and
+    again after a reconnect (`HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE=0`, or `global_stop_pause=False`, switches that off). The vehicle is `vehicle`, or the one of the
+    observer, the job entry or the zone interlock. Nothing is resumed when the stop ends.
 
     `zone_interlock` (zone_interlock.py) subscribes to the occupancy of the zones and pauses a vehicle about to enter an occupied one; `state_reporter`
     (state_report.py) publishes the observed state after each state message. The interlock also gets its timer started (`ZoneInterlock.start`), so that silence is acted on. Both are off unless their own switch is on.
@@ -135,6 +146,14 @@ def open_mqtt_client(
 
     guard = global_stop if global_stop is not None else process_wide_guard(GLOBAL_STOP_ENVIRONMENT_NAME)
     follow = follow_on_connect(guard)
+    stop_pause: _StopPause | None = None
+    if follow is not None and (global_stop_pause_from_environment() if global_stop_pause is None else global_stop_pause):
+        # the observer, the job entry and the interlock each already name the vehicle
+        named = vehicle or next((t for t in (getattr(part, "_target", None) for part in (observer, job_entry, zone_interlock)) if t is not None), None)
+        if named is None:
+            _LOG.warning("no vehicle is named: a global stop refuses what moves it but sends it no startPause")
+        else:
+            stop_pause = _StopPause(guard, named)
     answered = threading.Event()
     refusal: list[str] = []
 
@@ -158,6 +177,8 @@ def open_mqtt_client(
                 subscriptions = remote_settings.subscriptions()
                 if subscriptions:
                     client.subscribe(subscriptions)  # type: ignore[attr-defined]
+            if stop_pause is not None:
+                stop_pause.forget()  # the retained announcement is delivered again
             if follow is not None:
                 follow(client)
         answered.set()
@@ -176,6 +197,8 @@ def open_mqtt_client(
         def on_message(_client: object, _userdata: object, message: object) -> None:
             if follow is not None and message.topic == guard.topic:  # type: ignore[attr-defined]
                 guard.observe(bytes(message.payload))  # type: ignore[attr-defined]  # retained or not: it is the state
+                if stop_pause is not None:
+                    stop_pause.step(client)  # type: ignore[arg-type]
             elif remote_settings is not None and remote_settings.handles(message.topic):  # type: ignore[attr-defined]
                 remote_settings.on_message(client, bytes(message.payload))  # type: ignore[attr-defined]  # retained or not: it is the state of the switches
             elif job_entry is not None and job_entry.handles(message.topic):  # type: ignore[attr-defined]
@@ -217,6 +240,31 @@ def open_mqtt_client(
     if start_timer is not None:
         start_timer(client)  # silence is acted on as well as messages
     return client
+
+
+class _StopPause:
+    """Sends `startPause` once for each announced global stop. A publish that fails is tried again at the next announcement."""
+
+    def __init__(self, guard: GlobalStopGuard, target: "Vda5050Target") -> None:
+        self._guard = guard
+        self._target = target
+        self._publisher = Vda5050Publisher(global_stop=guard)
+        self._sent = False
+
+    def forget(self) -> None:
+        self._sent = False
+
+    def step(self, client: MqttPublisher) -> None:
+        if not self._guard.blocks():
+            self._sent = False
+            return
+        if self._sent:
+            return
+        pause = AmrDispatch(True, AmrCoordinator.START_PAUSE, "global stop announced", channel="instantActions")
+        result = self._publisher.publish(client, self._target, None, None, pause)
+        self._sent = result.published
+        if not result.published:
+            _LOG.error("the startPause of the global stop was not published: %s", result.reason)
 
 
 class JobEntryLike(Protocol):
