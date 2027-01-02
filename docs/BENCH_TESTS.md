@@ -21,7 +21,7 @@ Every test below is **not executed**: the bridge has run against the VDA 5050 em
 | 2 | Send an order with two nodes 2 m apart. | The vehicle drives to the second node; the order id and the sequence number match in the state. | not executed |
 | 3 | Send the same job twice with the same idempotency key. | The second answer is the stored one and the vehicle does not repeat the order. | not executed |
 | 4 | Send a state message larger than `HYDRA_UMC_AMR_MAX_STATE_BYTES`. | It is refused; the bridge keeps running. | not executed |
-| 5 | Send a global stop while the vehicle drives. | The vehicle pauses within the time its controller documents. | not executed |
+| 5 | Send a global stop while the vehicle drives. | No new order is published while it lasts. The bridge does not pause the vehicle for a global stop: that is the job of the vehicle and of `cmd/pause`. | not executed |
 | 6 | Stop the vehicle controller. | The bridge reports the vehicle as unavailable (Last Will or stale state) and refuses new jobs. | not executed |
 | 7 | Stop the broker for 30 s and start it again. | The bridge reconnects by itself and publishes a fresh state. | not executed |
 | 8 | With `HYDRA_UMC_AMR_PLANT_GRAPH` set to the real graph, send a job with `goal_node` three nodes away. | One order with every node and edge of the shortest route; the vehicle drives it lane by lane and the state shows each node reached. | not executed |
@@ -33,4 +33,4 @@ Every test below is **not executed**: the bridge has run against the VDA 5050 em
 
 ## What this bench cannot show
 
-Whether the real fleet manager accepts a multi-node order the way the schema check says, how an OPC UA server reads `hydra/bridges/amr/opcua` (the server does not subscribe to it yet) and which service publishes the occupancy of the zones (the safety service does not publish `hydra/safety/zones/occupied` yet) are not part of this bench.
+Whether the real fleet manager accepts a multi-node order the way the schema check says, how an OPC UA server reads `hydra/bridges/amr/opcua` (the server does not subscribe to it yet) and whether the occupancy published by the safety service matches the plant are not part of this bench.
