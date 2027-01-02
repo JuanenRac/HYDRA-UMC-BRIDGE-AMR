@@ -7,7 +7,7 @@
 import sqlite3
 import unittest
 
-from hydra_umc_sdk.job_intake import IdempotencyStore
+from hydra_umc_sdk.job_intake import IdempotencyStore, JobIntake
 
 from test_route_telemetry_interlock import JOB_TOPIC, TARGET, TRANSFORM, Client, entry, publisher, route_job
 from hydra_umc_bridge_amr.coordinator import AmrCoordinator
@@ -38,6 +38,18 @@ class AbortTests(unittest.TestCase):
         self.assertTrue(client.on("/instantActions"))
         refused = locked.on_message(Client(), JOB_TOPIC, route_job(key="p2"))
         self.assertFalse(refused["allowed"])
+
+        # an intake that lets the store failure out (the one of the SDK does not): the bridge still sends the ABORT and refuses anything else
+        class RaisingIntake(JobIntake):
+            def accept(self, *args, **kwargs):
+                raise sqlite3.OperationalError("database is locked")
+
+        strict = AmrJobEntry(AmrCoordinator(), publisher(), TARGET, TRANSFORM, lambda: CellState.READY, lambda: MachineState.IDLE, intake=RaisingIntake(), enabled=True)
+        client = Client()
+        answer = strict.on_message(client, JOB_TOPIC, route_job(phase="ABORT", key="a3"))
+        self.assertTrue(answer["allowed"], answer)
+        self.assertTrue(client.on("/instantActions"))
+        self.assertFalse(strict.on_message(Client(), JOB_TOPIC, route_job(key="p3"))["allowed"])
 
     def test_each_phase_of_a_job_is_a_different_order(self):
         shared, client = entry(), Client()
