@@ -63,6 +63,9 @@ class Vda5050Target:
         return f"{self.interface_name}/{self.major_version}/{self.manufacturer}/{self.serial_number}/{channel}"
 
 
+AVAILABILITY_TOPIC = "hydra/bridges/amr/availability"
+
+
 class MqttPublisher(Protocol):
     """The minimal real interface this module depends on - matches paho-mqtt's Client.publish()."""
 
@@ -139,6 +142,8 @@ def open_mqtt_client(
         if getattr(reason_code, "is_failure", False):
             refusal.append(str(reason_code))
         else:
+            if announces:
+                client.publish(AVAILABILITY_TOPIC, "online", qos=1, retain=True)  # type: ignore[attr-defined,call-arg]
             if observer is not None:
                 client.subscribe(observer.subscriptions())  # type: ignore[attr-defined]
             if job_entry is not None:
@@ -162,6 +167,10 @@ def open_mqtt_client(
 
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
+    # the server shows the bridge as unknown without this: "online" once connected, "offline" by the broker when the link dies
+    announces = callable(getattr(client, "will_set", None))
+    if announces:
+        client.will_set(AVAILABILITY_TOPIC, "offline", qos=1, retain=True)
     if observer is not None or follow is not None or job_entry is not None or zone_interlock is not None or remote_settings is not None:
 
         def on_message(_client: object, _userdata: object, message: object) -> None:
@@ -181,7 +190,13 @@ def open_mqtt_client(
                 if state_reporter is not None:
                     state_reporter.maybe_publish(client)  # type: ignore[attr-defined]
 
-        client.on_message = on_message
+        def guarded(_client: object, _userdata: object, message: object) -> None:
+            try:
+                on_message(_client, _userdata, message)
+            except Exception:  # noqa: BLE001 - nothing a message does may end the network loop
+                _LOG.exception("could not handle a message of %s", getattr(message, "topic", "?"))
+
+        client.on_message = guarded
 
     def connect() -> None:
         client.connect(host, port, keepalive=keepalive_seconds)
