@@ -134,7 +134,7 @@ class ConnectionTests(unittest.TestCase):
             def connect(self, *a, **k):
                 pass
 
-            def subscribe(self, topics):
+            def subscribe(self, topics, qos=0):
                 self.subscribed.append(topics)
 
             def loop_start(self):
@@ -187,7 +187,7 @@ class ConnectionTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, modules2):
             client = open_mqtt_client("127.0.0.1", observer=observer)
             client.on_connect(client, None, None, types.SimpleNamespace(is_failure=False))   # a reconnect
-        self.assertEqual(client.subscribed, [observer.subscriptions(), observer.subscriptions()])
+        self.assertEqual(client.subscribed, ["hydra/swarm/safety/estop", observer.subscriptions(), "hydra/swarm/safety/estop", observer.subscriptions()])
         self.assertEqual(
             observer.subscriptions(), [("vda5050/v2/hydra-umc/amr-1/connection", 1), ("vda5050/v2/hydra-umc/amr-1/state", 0)]
         )

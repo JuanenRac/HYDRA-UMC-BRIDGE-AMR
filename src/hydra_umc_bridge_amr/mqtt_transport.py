@@ -29,6 +29,7 @@ real AGV or fleet manager.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -42,12 +43,36 @@ from hydra_umc_sdk.bridge_transport import connect_with_retry
 from hydra_umc_sdk.mqtt_connection import apply_connection_settings, settings_from_env
 
 from .coordinator import AmrCoordinator, AmrDispatch, AmrRouteDispatch
-from hydra_umc_sdk.global_stop import GlobalStopGuard, follow_on_connect, process_wide_guard
+from hydra_umc_sdk.global_stop import GlobalStopGuard, follow_on_connect, GlobalStopSettings, settings_from_environment
 
 _LOG = logging.getLogger(__name__)
 
 DEFAULT_CLIENT_ID = "hydra-umc-bridge-amr"
 GLOBAL_STOP_ENVIRONMENT_NAME = "AMR"
+
+# Obeying the global stop is the factory setting: a host switches it off with one of these words in HYDRA_UMC_AMR_GLOBAL_STOP.
+GLOBAL_STOP_OFF_WORDS = frozenset({"0", "false", "no", "off"})
+
+
+def global_stop_settings_from_environment() -> GlobalStopSettings:
+    """The `HYDRA_UMC_AMR_GLOBAL_STOP*` switches of the host, with the stop obeyed unless the first one says 0, false, no or off."""
+    value = os.environ.get(f"HYDRA_UMC_{GLOBAL_STOP_ENVIRONMENT_NAME}_GLOBAL_STOP", "").strip().lower()
+    return dataclasses.replace(settings_from_environment(GLOBAL_STOP_ENVIRONMENT_NAME), enabled=value not in GLOBAL_STOP_OFF_WORDS)
+
+
+_PROCESS_GUARD: GlobalStopGuard | None = None
+_PROCESS_GUARD_LOCK = threading.Lock()
+
+
+def process_guard() -> GlobalStopGuard:
+    """The one guard of this process: the MQTT client feeds it and the publisher asks it, without the caller passing it around."""
+    global _PROCESS_GUARD
+    with _PROCESS_GUARD_LOCK:
+        if _PROCESS_GUARD is None:
+            _PROCESS_GUARD = GlobalStopGuard(global_stop_settings_from_environment())
+        return _PROCESS_GUARD
+
+
 # On unless this is "0": when a global stop is announced the vehicle is also sent `startPause`.
 GLOBAL_STOP_PAUSE_ENVIRONMENT = "HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE"
 
@@ -117,7 +142,7 @@ def open_mqtt_client(
     the AGV's `state` and `connection` topics, again after every reconnect.
 
     `global_stop` is the guard that follows the global stop of the server (see `global_stop.py`); when it is not given the one of this process is used
-    (`HYDRA_UMC_AMR_GLOBAL_STOP=1` switches it on, default off). When it is on, the client subscribes to the announcement after every reconnect and feeds the
+    (on as it comes; `HYDRA_UMC_AMR_GLOBAL_STOP=0`, false, no or off switches it off). When it is on, the client subscribes to the announcement after every reconnect and feeds the
     guard, which the publisher asks before it sends anything that moves the vehicle. When a stop is announced the vehicle is also sent `startPause`, once per stop and
     again after a reconnect (`HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE=0`, or `global_stop_pause=False`, switches that off). The vehicle is `vehicle`, or the one of the
     observer, the job entry or the zone interlock. Nothing is resumed when the stop ends.
@@ -144,7 +169,7 @@ def open_mqtt_client(
     apply_connection_settings(client, settings_from_env(), username=username, password=password)
     client.reconnect_delay_set(min_delay=1, max_delay=30)
 
-    guard = global_stop if global_stop is not None else process_wide_guard(GLOBAL_STOP_ENVIRONMENT_NAME)
+    guard = global_stop if global_stop is not None else process_guard()
     follow = follow_on_connect(guard)
     stop_pause: _StopPause | None = None
     if follow is not None and (global_stop_pause_from_environment() if global_stop_pause is None else global_stop_pause):
@@ -161,6 +186,11 @@ def open_mqtt_client(
         if getattr(reason_code, "is_failure", False):
             refusal.append(str(reason_code))
         else:
+            # the stop first: a retained SAFE_STOP is not overtaken by anything that brings work
+            if stop_pause is not None:
+                stop_pause.forget()  # the retained announcement is delivered again
+            if follow is not None:
+                follow(client)
             if announces:
                 client.publish(AVAILABILITY_TOPIC, "online", qos=1, retain=True)  # type: ignore[attr-defined,call-arg]
             if observer is not None:
@@ -177,10 +207,6 @@ def open_mqtt_client(
                 subscriptions = remote_settings.subscriptions()
                 if subscriptions:
                     client.subscribe(subscriptions)  # type: ignore[attr-defined]
-            if stop_pause is not None:
-                stop_pause.forget()  # the retained announcement is delivered again
-            if follow is not None:
-                follow(client)
         answered.set()
 
     def on_disconnect(client: object, userdata: object, *args: object) -> None:
@@ -341,7 +367,7 @@ class Vda5050Publisher:
 
     def __init__(self, clock: Callable[[], str] = _utc_timestamp, *, global_stop: GlobalStopGuard | None = None) -> None:
         # while the server announces a global stop (and the switch is on) nothing that moves the vehicle is published; the abort actions always are
-        self._global_stop = global_stop if global_stop is not None else process_wide_guard(GLOBAL_STOP_ENVIRONMENT_NAME)
+        self._global_stop = global_stop if global_stop is not None else process_guard()
         self._session = secrets.token_hex(4)
         self._clock = clock
         self._header_ids: dict[str, int] = {}
