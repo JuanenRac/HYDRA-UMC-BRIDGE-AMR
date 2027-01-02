@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Documentation: the server now announces the global stop as it comes (`HYDRA_UMC_SAFETY_PUBLISH_STOP=0` turns that off), while its MQTT bridge is on (off by default).
 - **Obeying the global stop is now the factory setting:** the bridge follows the announcement of the server without being asked; `HYDRA_UMC_AMR_GLOBAL_STOP` set to `0`, `false`, `no` or `off` switches it off. With a vehicle named, an announced stop sends it `startPause` once; with none named nothing is sent. Where no stop is announced nothing is refused (unless the strict switch is on); a warning in the log says the state of the stop is unknown. With the access list of the broker on, allow the user of the bridge to subscribe to `hydra/swarm/safety/estop`. Not tried with a real vehicle.
 - **A global stop now also pauses the vehicle:** when the bridge follows the global stop (`HYDRA_UMC_AMR_GLOBAL_STOP=1`) an announced stop sends `startPause`, once per stop and again after a reconnect. On by default; `HYDRA_UMC_AMR_GLOBAL_STOP_PAUSE=0` switches it off. Nothing is resumed when the stop ends. Tested with fakes, never with a vehicle; not a safety function.
 - **The zone interlock no longer lets an unknown node through:** while any zone is occupied, or the occupancy cannot be read, a vehicle heading to a node that is not in the plant graph (an order by coordinates) is paused. `HYDRA_UMC_AMR_INTERLOCK_UNKNOWN_NODE=ignore` keeps the old behaviour.
